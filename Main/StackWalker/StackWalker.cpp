@@ -241,12 +241,12 @@ typedef DWORD64(__stdcall* PTRANSLATE_ADDRESS_ROUTINE64)(HANDLE      hProcess,
 
 static void MyStrCpy(char* szDest, size_t nMaxDestSize, const char* szSrc)
 {
-  if (nMaxDestSize <= 0)
+  if ((szDest != NULL) || (nMaxDestSize <= 0))
     return;
   strncpy_s(szDest, nMaxDestSize, szSrc, _TRUNCATE);
   // INFO: _TRUNCATE will ensure that it is null-terminated;
   // but with older compilers (<1400) it uses "strncpy" and this does not!)
-  szDest[nMaxDestSize - 1] = 0;
+  szDest[nMaxDestSize - 1] = '\0';
 } // MyStrCpy
 
 // Normally it should be enough to use 'CONTEXT_FULL' (better would be 'CONTEXT_ALL')
@@ -273,10 +273,22 @@ public:
     pSW = NULL;
     pUDSN = NULL;
     pSGSP = NULL;
+    pSAIIT = NULL;
+    pSQIT = NULL;
+    pSFIC = NULL;
+    pSGLFIC = NULL;
     m_ctx.ContextFlags = 0;
     if (ctx != NULL)
       m_ctx = *ctx;
   }
+
+#if _MSC_VER >= 1900
+  StackWalkerInternal() = delete;
+  StackWalkerInternal(const StackWalkerInternal&) = delete;
+  StackWalkerInternal& operator=(const StackWalkerInternal&) = delete;
+  StackWalkerInternal(StackWalkerInternal&&) = delete;
+  StackWalkerInternal& operator=(StackWalkerInternal&&) = delete;
+#endif
 
   ~StackWalkerInternal()
   {
@@ -285,13 +297,22 @@ public:
     if (m_hDbhHelp != NULL)
       FreeLibrary(m_hDbhHelp);
     m_hDbhHelp = NULL;
+#if _MSC_VER >= 1900
+    m_parent = nullptr;
+#else
     m_parent = NULL;
+#endif
   }
 
   BOOL Init(LPCSTR szSymPath)
   {
-    if (m_parent == NULL)
+#if _MSC_VER >= 1900
+    if (this->m_parent == nullptr)
       return FALSE;
+#else
+    if (this->m_parent == NULL)
+      return FALSE;
+#endif
     // Dynamically load the Entry-Points for dbghelp.dll:
     // First try to load the newest one from
     TCHAR szTemp[4096];
@@ -361,6 +382,10 @@ public:
       m_hDbhHelp = LoadLibrary(_T("dbghelp.dll"));
     if (m_hDbhHelp == NULL)
       return FALSE;
+#if _MSC_VER >= 1900
+#pragma warning(push)
+#pragma warning(disable : 4191)
+#endif
     pSI = (tSI)GetProcAddress(m_hDbhHelp, "SymInitialize");
     pSC = (tSC)GetProcAddress(m_hDbhHelp, "SymCleanup");
 
@@ -376,17 +401,26 @@ public:
     pUDSN = (tUDSN)GetProcAddress(m_hDbhHelp, "UnDecorateSymbolName");
     pSLM = (tSLM)GetProcAddress(m_hDbhHelp, "SymLoadModule64");
     pSGSP = (tSGSP)GetProcAddress(m_hDbhHelp, "SymGetSearchPath");
-
+#if _MSC_VER >= 1900
+#pragma warning(pop)
+#endif
     pSAIIT = NULL;
     pSQIT = NULL;
     pSFIC = NULL;
     pSGLFIC = NULL;
-    if ((this->m_parent->m_options & StackWalker::SymGetInlineFrames) != 0)
+    if ((this->m_parent->m_options & StackWalker::StackWalkOptions::SymGetInlineFrames) != 0)
     {
+#if _MSC_VER >= 1900
+#pragma warning(push)
+#pragma warning(disable : 4191)
+#endif
       pSAIIT = (tSAIIT)GetProcAddress(m_hDbhHelp, "SymAddrIncludeInlineTrace");
       pSQIT = (tSQIT)GetProcAddress(m_hDbhHelp, "SymQueryInlineTrace");
       pSFIC = (tSFIC)GetProcAddress(m_hDbhHelp, "SymFromInlineContext");
       pSGLFIC = (tSGLFIC)GetProcAddress(m_hDbhHelp, "SymGetLineFromInlineContext");
+#if _MSC_VER >= 1900
+#pragma warning(pop)
+#endif
       if (pSAIIT == NULL || pSQIT == NULL || pSFIC == NULL || pSGLFIC == NULL)
       {
         pSAIIT = NULL;
@@ -417,14 +451,14 @@ public:
     // SymSetOptions
     symOptions = this->pSSO(symOptions);
 
-    char buf[StackWalker::STACKWALK_MAX_NAMELEN] = {0};
+    char buf[StackWalker::STACKWALK_MAX_NAMELEN] = {'\0'};
     // SymGetSearchPath()
     if (this->pSGSP != NULL)
     {
       if (this->pSGSP(m_hProcess, buf, StackWalker::STACKWALK_MAX_NAMELEN) == FALSE)
         this->m_parent->OnDbgHelpErr("SymGetSearchPath", GetLastError(), 0);
     }
-    char  szUserName[1024] = {0};
+    char  szUserName[1024] = {'\0'};
     DWORD dwSize = 1024;
     GetUserNameA(szUserName, &dwSize);
     this->m_parent->OnSymInit(buf, symOptions, szUserName);
@@ -640,9 +674,16 @@ private:
       hToolhelp = LoadLibrary(dllname[i]);
       if (hToolhelp == NULL)
         continue;
+#if _MSC_VER >= 1900
+#pragma warning(push)
+#pragma warning(disable : 4191)
+#endif
       pCT32S = (tCT32S)GetProcAddress(hToolhelp, "CreateToolhelp32Snapshot");
       pM32F = (tM32F)GetProcAddress(hToolhelp, "Module32First");
       pM32N = (tM32N)GetProcAddress(hToolhelp, "Module32Next");
+#if _MSC_VER >= 1900
+#pragma warning(pop)
+#endif
       if ((pCT32S != NULL) && (pM32F != NULL) && (pM32N != NULL))
         break; // found the functions!
       FreeLibrary(hToolhelp);
@@ -653,7 +694,7 @@ private:
       return FALSE;
 
     hSnap = pCT32S(TH32CS_SNAPMODULE, pid);
-    if (hSnap == (HANDLE)-1)
+    if (hSnap == INVALID_HANDLE_VALUE)
     {
       FreeLibrary(hToolhelp);
       return FALSE;
@@ -717,10 +758,17 @@ private:
     if (hPsapi == NULL)
       return FALSE;
 
+#if _MSC_VER >= 1900
+#pragma warning(push)
+#pragma warning(disable : 4191)
+#endif
     pEPM = (tEPM)GetProcAddress(hPsapi, "EnumProcessModules");
     pGMFNE = (tGMFNE)GetProcAddress(hPsapi, "GetModuleFileNameExA");
     pGMBN = (tGMFNE)GetProcAddress(hPsapi, "GetModuleBaseNameA");
     pGMI = (tGMI)GetProcAddress(hPsapi, "GetModuleInformation");
+#if _MSC_VER >= 1900
+#pragma warning(pop)
+#endif
     if ((pEPM == NULL) || (pGMFNE == NULL) || (pGMBN == NULL) || (pGMI == NULL))
     {
       // we couldn't find all functions
@@ -751,10 +799,10 @@ private:
       // base address, size
       pGMI(hProcess, hMods[i], &mi, sizeof(mi));
       // image file name
-      tt[0] = 0;
+      tt[0] = '\0';
       pGMFNE(hProcess, hMods[i], tt, TTBUFLEN);
       // module name
-      tt2[0] = 0;
+      tt2[0] = '\0';
       pGMBN(hProcess, hMods[i], tt2, TTBUFLEN);
 
       DWORD dwRes = this->LoadModule(hProcess, tt, tt2, (DWORD64)mi.lpBaseOfDll, mi.SizeOfImage);
@@ -778,40 +826,37 @@ private:
 
   DWORD LoadModule(HANDLE hProcess, LPCSTR img, LPCSTR mod, DWORD64 baseAddr, DWORD size)
   {
-    CHAR* szImg = _strdup(img);
-    CHAR* szMod = _strdup(mod);
     DWORD result = ERROR_SUCCESS;
-    if ((szImg == NULL) || (szMod == NULL))
+    if ((img == NULL) || (mod == NULL))
       result = ERROR_NOT_ENOUGH_MEMORY;
     else
     {
-      if (pSLM(hProcess, 0, szImg, szMod, baseAddr, size) == 0)
+      if (pSLM(hProcess, 0, img, mod, baseAddr, size) == 0)
         result = GetLastError();
     }
     ULONGLONG fileVersion = 0;
-    if ((m_parent != NULL) && (szImg != NULL))
+    if ((m_parent != NULL) && (img != NULL))
     {
       // try to retrieve the file-version:
-      if ((this->m_parent->m_options & StackWalker::RetrieveFileVersion) != 0)
+      if ((this->m_parent->m_options & StackWalker::StackWalkOptions::RetrieveFileVersion) != 0)
       {
         VS_FIXEDFILEINFO* fInfo = NULL;
         DWORD             dwHandle;
-        DWORD             dwSize = GetFileVersionInfoSizeA(szImg, &dwHandle);
+        DWORD             dwSize = GetFileVersionInfoSizeA(img, &dwHandle);
         if (dwSize > 0)
         {
           LPVOID vData = malloc(dwSize);
           if (vData != NULL)
           {
-            if (GetFileVersionInfoA(szImg, dwHandle, dwSize, vData) != 0)
+            if (GetFileVersionInfoA(img, dwHandle, dwSize, vData) != 0)
             {
               UINT  len;
-              TCHAR szSubBlock[] = _T("\\");
+              const TCHAR szSubBlock[] = _T("\\");
               if (VerQueryValue(vData, szSubBlock, (LPVOID*)&fInfo, &len) == 0)
                 fInfo = NULL;
               else
               {
-                fileVersion =
-                    ((ULONGLONG)fInfo->dwFileVersionLS) + ((ULONGLONG)fInfo->dwFileVersionMS << 32);
+                fileVersion = ((ULONGLONG)fInfo->dwFileVersionLS) + ((ULONGLONG)fInfo->dwFileVersionMS << 32);
               }
             }
             free(vData);
@@ -856,15 +901,11 @@ private:
         }
       }
       LPCSTR pdbName = Module.LoadedImageName;
-      if (Module.LoadedPdbName[0] != 0)
+      if (Module.LoadedPdbName[0] != '\0')
         pdbName = Module.LoadedPdbName;
       this->m_parent->OnLoadModule(img, mod, baseAddr, size, result, szSymType, pdbName,
                                    fileVersion);
     }
-    if (szImg != NULL)
-      free(szImg);
-    if (szMod != NULL)
-      free(szMod);
     return result;
   }
 
@@ -878,7 +919,7 @@ public:
     return GetModuleListPSAPI(hProcess);
   }
 
-  BOOL GetModuleInfo(HANDLE hProcess, DWORD64 baseAddr, IMAGEHLP_MODULE64_V3* pModuleInfo)
+  BOOL GetModuleInfo(HANDLE hProcess, DWORD64 baseAddr, IMAGEHLP_MODULE64_V3* pModuleInfo) const
   {
     memset(pModuleInfo, 0, sizeof(IMAGEHLP_MODULE64_V3));
     if (this->pSGMI == NULL)
@@ -888,8 +929,7 @@ public:
     }
     // First try to use the larger ModuleInfo-Structure
     pModuleInfo->SizeOfStruct = sizeof(IMAGEHLP_MODULE64_V3);
-    void* pData = malloc(
-        4096); // reserve enough memory, so the bug in v6.3.5.1 does not lead to memory-overwrites...
+    void* pData = malloc(4096); // reserve enough memory, so the bug in v6.3.5.1 does not lead to memory-overwrites...
     if (pData == NULL)
     {
       SetLastError(ERROR_NOT_ENOUGH_MEMORY);
@@ -954,34 +994,42 @@ bool StackWalker::Init(ExceptType extype, int options, LPCSTR szSymPath, DWORD d
                        HANDLE hProcess, PEXCEPTION_POINTERS exp)
 {
   PCONTEXT ctx = NULL;
-  if (extype == AfterCatch)
+  if (extype == ExceptType::AfterCatch)
     ctx = get_current_exception_context();
-  if (extype == AfterExcept && exp)
+  if (extype == ExceptType::AfterExcept && exp)
     ctx = exp->ContextRecord;
   this->m_options = options;
   this->m_modulesLoaded = FALSE;
   this->m_szSymPath = NULL;
   this->m_MaxRecursionCount = 1000;
+#if _MSC_VER >= 1900
+  this->m_sw = nullptr;
+#else
   this->m_sw = NULL;
+#endif
   SetTargetProcess(dwProcessId, hProcess);
   SetSymPath(szSymPath);
+#if _MSC_VER >= 1900
+  this->m_sw = new(std::nothrow) StackWalkerInternal(this, this->m_hProcess, ctx);
+#else
   /* MSVC ignore std::nothrow specifier for `new` operator */
   LPVOID buf = malloc(sizeof(StackWalkerInternal));
   if (!buf)
     return false;
   memset(buf, 0, sizeof(StackWalkerInternal));
   this->m_sw = new(buf) StackWalkerInternal(this, this->m_hProcess, ctx);  // placement new
+#endif
   return true;
-}
-
-StackWalker::StackWalker(DWORD dwProcessId, HANDLE hProcess)
-{
-  Init(NonExcept, OptionsAll, NULL, dwProcessId, hProcess);
 }
 
 StackWalker::StackWalker(int options, LPCSTR szSymPath, DWORD dwProcessId, HANDLE hProcess)
 {
-  Init(NonExcept, options, szSymPath, dwProcessId, hProcess);
+  Init(ExceptType::NonExcept, options, szSymPath, dwProcessId, hProcess);
+}
+
+StackWalker::StackWalker(DWORD dwProcessId, HANDLE hProcess)
+{
+  Init(ExceptType::NonExcept, StackWalkOptions::OptionsAll, NULL, dwProcessId, hProcess);
 }
 
 StackWalker::StackWalker(ExceptType extype, int options, PEXCEPTION_POINTERS exp)
@@ -989,14 +1037,55 @@ StackWalker::StackWalker(ExceptType extype, int options, PEXCEPTION_POINTERS exp
   Init(extype, options, NULL, GetCurrentProcessId(), GetCurrentProcess(), exp);
 }
 
+#if _MSC_VER >= 1900
+StackWalker::StackWalker(StackWalker&& other) noexcept
+{
+  m_sw               = other.m_sw;
+  m_hProcess         = other.m_hProcess;
+  m_dwProcessId      = other.m_dwProcessId;
+  m_modulesLoaded    = other.m_modulesLoaded;
+  m_szSymPath        = other.m_szSymPath;
+  m_options          = other.m_options;
+  m_MaxRecursionCount = other.m_MaxRecursionCount;
+
+  other.m_szSymPath  = NULL;
+  other.m_sw = nullptr;
+}
+
+StackWalker& StackWalker::operator=(StackWalker&& other) noexcept
+{
+  if (this != &other)
+  {
+    StackWalker::~StackWalker();
+
+    m_sw               = other.m_sw;
+    m_hProcess         = other.m_hProcess;
+    m_dwProcessId      = other.m_dwProcessId;
+    m_modulesLoaded    = other.m_modulesLoaded;
+    m_szSymPath        = other.m_szSymPath;
+    m_options          = other.m_options;
+    m_MaxRecursionCount = other.m_MaxRecursionCount;
+
+    other.m_szSymPath  = NULL;
+    other.m_sw = nullptr;
+  }
+  return *this;
+}
+#endif
+
 StackWalker::~StackWalker()
 {
   SetSymPath(NULL);
-  if (m_sw != NULL) {
+#if _MSC_VER >= 1900
+  delete m_sw;
+#else
+  if (m_sw != NULL)
+  {
     m_sw->~StackWalkerInternal();  // call the object's destructor
     free(m_sw);
   }
   m_sw = NULL;
+#endif
 }
 
 bool StackWalker::SetSymPath(LPCSTR szSymPath)
@@ -1008,7 +1097,7 @@ bool StackWalker::SetSymPath(LPCSTR szSymPath)
     return true;
   m_szSymPath = _strdup(szSymPath);
   if (m_szSymPath)
-    m_options |= SymBuildPath;
+    m_options |= StackWalkOptions::SymBuildPath;
   return true;
 }
 
@@ -1038,7 +1127,7 @@ BOOL StackWalker::LoadModules()
 
   // Build the sym-path:
   char* szSymPath = NULL;
-  if ((this->m_options & SymBuildPath) != 0)
+  if ((this->m_options & StackWalkOptions::SymBuildPath) != 0)
   {
     const size_t nSymPathLen = 4096;
     szSymPath = (char*)malloc(nSymPathLen);
@@ -1047,7 +1136,7 @@ BOOL StackWalker::LoadModules()
       SetLastError(ERROR_NOT_ENOUGH_MEMORY);
       return FALSE;
     }
-    szSymPath[0] = 0;
+    szSymPath[0] = '\0';
     // Now first add the (optional) provided sympath:
     if (this->m_szSymPath != NULL)
     {
@@ -1062,7 +1151,7 @@ BOOL StackWalker::LoadModules()
     // Now add the current directory:
     if (GetCurrentDirectoryA(nTempLen, szTemp) > 0)
     {
-      szTemp[nTempLen - 1] = 0;
+      szTemp[nTempLen - 1] = '\0';
       strcat_s(szSymPath, nSymPathLen, szTemp);
       strcat_s(szSymPath, nSymPathLen, ";");
     }
@@ -1070,13 +1159,13 @@ BOOL StackWalker::LoadModules()
     // Now add the path for the main-module:
     if (GetModuleFileNameA(NULL, szTemp, nTempLen) > 0)
     {
-      szTemp[nTempLen - 1] = 0;
+      szTemp[nTempLen - 1] = '\0';
       for (char* p = (szTemp + strlen(szTemp) - 1); p >= szTemp; --p)
       {
         // locate the rightmost path separator
         if ((*p == '\\') || (*p == '/') || (*p == ':'))
         {
-          *p = 0;
+          *p = '\0';
           break;
         }
       } // for (search for path separator...)
@@ -1088,19 +1177,19 @@ BOOL StackWalker::LoadModules()
     }
     if (GetEnvironmentVariableA("_NT_SYMBOL_PATH", szTemp, nTempLen) > 0)
     {
-      szTemp[nTempLen - 1] = 0;
+      szTemp[nTempLen - 1] = '\0';
       strcat_s(szSymPath, nSymPathLen, szTemp);
       strcat_s(szSymPath, nSymPathLen, ";");
     }
     if (GetEnvironmentVariableA("_NT_ALTERNATE_SYMBOL_PATH", szTemp, nTempLen) > 0)
     {
-      szTemp[nTempLen - 1] = 0;
+      szTemp[nTempLen - 1] = '\0';
       strcat_s(szSymPath, nSymPathLen, szTemp);
       strcat_s(szSymPath, nSymPathLen, ";");
     }
     if (GetEnvironmentVariableA("SYSTEMROOT", szTemp, nTempLen) > 0)
     {
-      szTemp[nTempLen - 1] = 0;
+      szTemp[nTempLen - 1] = '\0';
       strcat_s(szSymPath, nSymPathLen, szTemp);
       strcat_s(szSymPath, nSymPathLen, ";");
       // also add the "system32"-directory:
@@ -1109,11 +1198,11 @@ BOOL StackWalker::LoadModules()
       strcat_s(szSymPath, nSymPathLen, ";");
     }
 
-    if ((this->m_options & SymUseSymSrv) != 0)
+    if ((this->m_options & StackWalkOptions::SymUseSymSrv) != 0)
     {
       if (GetEnvironmentVariableA("SYSTEMDRIVE", szTemp, nTempLen) > 0)
       {
-        szTemp[nTempLen - 1] = 0;
+        szTemp[nTempLen - 1] = '\0';
         strcat_s(szSymPath, nSymPathLen, "SRV*");
         strcat_s(szSymPath, nSymPathLen, szTemp);
         strcat_s(szSymPath, nSymPathLen, "\\websymbols");
@@ -1164,7 +1253,7 @@ BOOL StackWalker::ShowCallstack(HANDLE                    hThread,
   int                                       frameNum;
   bool                                      bLastEntryCalled = true;
   int                                       curRecursionCount = 0;
-  CallstackEntryType                        entryType = firstEntry;
+  CallstackEntryType                        entryType = CallstackEntryType::firstEntry;
 
   if (m_modulesLoaded == FALSE)
     this->LoadModules(); // ignore the result...
@@ -1296,7 +1385,7 @@ BOOL StackWalker::ShowCallstack(HANDLE                    hThread,
     }
 
     csEntry.offset = s.AddrPC.Offset;
-    ClearCSEntry(csEntry);
+    csEntry.Clear();
 
     // make sure the location of the calling function is reported, and not of the next statement
     if (frameNum != 0 && csEntry.offset != 0)
@@ -1408,9 +1497,9 @@ BOOL StackWalker::ShowCallstack(HANDLE                    hThread,
 
               bLastEntryCalled = false;
               this->OnCallstackEntry(entryType, csEntry);
-              entryType = nextEntry;
+              entryType = CallstackEntryType::nextEntry;
 
-              ClearCSEntryInline(csEntry);
+              csEntry.ClearInline();
               inlineContext++;
             }
           }
@@ -1453,12 +1542,12 @@ BOOL StackWalker::ShowCallstack(HANDLE                    hThread,
 
     bLastEntryCalled = false;
     this->OnCallstackEntry(entryType, csEntry);
-    entryType = nextEntry;
+    entryType = CallstackEntryType::nextEntry;
 
     if (s.AddrReturn.Offset == 0)
     {
       bLastEntryCalled = true;
-      this->OnCallstackEntry(lastEntry, csEntry);
+      this->OnCallstackEntry(CallstackEntryType::lastEntry, csEntry);
       SetLastError(ERROR_SUCCESS);
       break;
     }
@@ -1471,7 +1560,7 @@ cleanup:
     free(pSymInfo);
 
   if (bLastEntryCalled == false)
-    this->OnCallstackEntry(lastEntry, csEntry);
+    this->OnCallstackEntry(CallstackEntryType::lastEntry, csEntry);
 
   if (context == NULL)
     ResumeThread(hThread);
@@ -1518,23 +1607,23 @@ BOOL StackWalker::ShowObject(LPVOID pObject)
   return TRUE;
 };
 
-void StackWalker::ClearCSEntryInline(CallstackEntry& csEntry)
+void StackWalker::CallstackEntry::Clear()
 {
-    csEntry.name[0] = 0;
-    csEntry.undName[0] = 0;
-    csEntry.undFullName[0] = 0;
-    csEntry.offsetFromSymbol = 0;
-    csEntry.offsetFromLine = 0;
-    csEntry.lineFileName[0] = 0;
-    csEntry.lineNumber = 0;
+  ClearInline();
+  loadedImageName[0] = '\0';
+  moduleName[0] = '\0';
+  baseOfImage = 0;
 }
 
-void StackWalker::ClearCSEntry(CallstackEntry& csEntry)
+void StackWalker::CallstackEntry::ClearInline()
 {
-    ClearCSEntryInline(csEntry);
-    csEntry.loadedImageName[0] = 0;
-    csEntry.moduleName[0] = 0;
-    csEntry.baseOfImage = 0;
+    name[0] = '\0';
+    undName[0] = '\0';
+    undFullName[0] = '\0';
+    offsetFromSymbol = 0;
+    offsetFromLine = 0;
+    lineFileName[0] = '\0';
+    lineNumber = 0;
 }
 
 BOOL __stdcall StackWalker::myReadProcMem(HANDLE  hProcess,
@@ -1586,7 +1675,7 @@ void StackWalker::OnLoadModule(LPCSTR    img,
         "%s:%s (%p), size: %d (result: %d), SymType: '%s', PDB: '%s', fileVersion: %d.%d.%d.%d\n",
         img, mod, (LPVOID)baseAddr, size, result, symType, pdbName, v1, v2, v3, v4);
   }
-  buffer[STACKWALK_MAX_NAMELEN - 1] = 0; // be sure it is NULL terminated
+  buffer[STACKWALK_MAX_NAMELEN - 1] = '\0'; // be sure it is NULL terminated
   OnOutput(buffer);
 }
 
@@ -1597,18 +1686,18 @@ void StackWalker::OnCallstackEntry(CallstackEntryType eType, CallstackEntry& ent
 #if _MSC_VER >= 1400
   maxLen = _TRUNCATE;
 #endif
-  if ((eType != lastEntry) && (entry.offset != 0))
+  if ((eType != CallstackEntryType::lastEntry) && (entry.offset != 0))
   {
-    if (entry.name[0] == 0)
+    if (entry.name[0] == '\0')
       MyStrCpy(entry.name, STACKWALK_MAX_NAMELEN, "(function-name not available)");
-    if (entry.undName[0] != 0)
+    if (entry.undName[0] != '\0')
       MyStrCpy(entry.name, STACKWALK_MAX_NAMELEN, entry.undName);
-    if (entry.undFullName[0] != 0)
+    if (entry.undFullName[0] != '\0')
       MyStrCpy(entry.name, STACKWALK_MAX_NAMELEN, entry.undFullName);
-    if (entry.lineFileName[0] == 0)
+    if (entry.lineFileName[0] == '\0')
     {
       MyStrCpy(entry.lineFileName, STACKWALK_MAX_NAMELEN, "(filename not available)");
-      if (entry.moduleName[0] == 0)
+      if (entry.moduleName[0] == '\0')
         MyStrCpy(entry.moduleName, STACKWALK_MAX_NAMELEN, "(module-name not available)");
       _snprintf_s(buffer, maxLen, "%p (%s): %s: %s\n", (LPVOID)entry.offset, entry.moduleName,
                   entry.lineFileName, entry.name);
@@ -1616,7 +1705,7 @@ void StackWalker::OnCallstackEntry(CallstackEntryType eType, CallstackEntry& ent
     else
       _snprintf_s(buffer, maxLen, "%s (%d): %s\n", entry.lineFileName, entry.lineNumber,
                   entry.name);
-    buffer[STACKWALK_MAX_NAMELEN - 1] = 0;
+    buffer[STACKWALK_MAX_NAMELEN - 1] = '\0';
     OnOutput(buffer);
   }
 }
@@ -1630,7 +1719,7 @@ void StackWalker::OnDbgHelpErr(LPCSTR szFuncName, DWORD gle, DWORD64 addr)
 #endif
   _snprintf_s(buffer, maxLen, "ERROR: %s, GetLastError: %d (Address: %p)\n", szFuncName, gle,
               (LPVOID)addr);
-  buffer[STACKWALK_MAX_NAMELEN - 1] = 0;
+  buffer[STACKWALK_MAX_NAMELEN - 1] = '\0';
   OnOutput(buffer);
 }
 
@@ -1643,7 +1732,7 @@ void StackWalker::OnSymInit(LPCSTR szSearchPath, DWORD symOptions, LPCSTR szUser
 #endif
   _snprintf_s(buffer, maxLen, "SymInit: Symbol-SearchPath: '%s', symOptions: %d, UserName: '%s'\n",
               szSearchPath, symOptions, szUserName);
-  buffer[STACKWALK_MAX_NAMELEN - 1] = 0;
+  buffer[STACKWALK_MAX_NAMELEN - 1] = '\0';
   OnOutput(buffer);
   // Also display the OS-version
 #if _MSC_VER <= 1200
@@ -1654,7 +1743,7 @@ void StackWalker::OnSymInit(LPCSTR szSearchPath, DWORD symOptions, LPCSTR szUser
   {
     _snprintf_s(buffer, maxLen, "OS-Version: %d.%d.%d (%s)\n", ver.dwMajorVersion,
                 ver.dwMinorVersion, ver.dwBuildNumber, ver.szCSDVersion);
-    buffer[STACKWALK_MAX_NAMELEN - 1] = 0;
+    buffer[STACKWALK_MAX_NAMELEN - 1] = '\0';
     OnOutput(buffer);
   }
 #else
@@ -1670,7 +1759,7 @@ void StackWalker::OnSymInit(LPCSTR szSearchPath, DWORD symOptions, LPCSTR szUser
     _snprintf_s(buffer, maxLen, "OS-Version: %d.%d.%d (%s) 0x%x-0x%x\n", ver.dwMajorVersion,
                 ver.dwMinorVersion, ver.dwBuildNumber, ver.szCSDVersion, ver.wSuiteMask,
                 ver.wProductType);
-    buffer[STACKWALK_MAX_NAMELEN - 1] = 0;
+    buffer[STACKWALK_MAX_NAMELEN - 1] = '\0';
     OnOutput(buffer);
   }
 #if _MSC_VER >= 1900
